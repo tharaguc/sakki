@@ -1,0 +1,99 @@
+// sakkiは、シェルの履歴から「さっきのコマンド」を呼び出すCLI。
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+)
+
+const usage = `使い方:
+  sakki init zsh                          連携コードを標準出力に出す
+  sakki pick --shell zsh --histfile PATH [--session]
+                                          選択画面を開く（連携コードから呼ばれる）
+                                          --session: 今のシェルの履歴を標準入力から
+                                          NUL区切り・古い順で受け取る
+
+~/.zshrc に次の行を書くと、Ctrl+R で選択画面が開く:
+  eval "$(sakki init zsh)"
+`
+
+func main() {
+	if err := run(os.Args[1:], os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, "sakki:", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string, stdin io.Reader, stdout io.Writer) error {
+	if len(args) == 0 {
+		return errors.New("サブコマンドが必要です\n" + usage)
+	}
+	switch args[0] {
+	case "init":
+		if len(args) != 2 {
+			return errors.New("シェルを1つ指定してください（例: sakki init zsh）")
+		}
+		code, err := initCode(args[1])
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(stdout, code)
+		return err
+	case "pick":
+		return runPick(args[1:], stdin, stdout)
+	case "help", "-h", "--help":
+		_, err := io.WriteString(stdout, usage)
+		return err
+	default:
+		return fmt.Errorf("不明なサブコマンドです: %s", args[0])
+	}
+}
+
+// runPickは選ばれたコマンドだけをstdoutに出す。キャンセル時は何も出さない。
+func runPick(args []string, stdin io.Reader, stdout io.Writer) error {
+	fs := flag.NewFlagSet("pick", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	shell := fs.String("shell", "", "")
+	histfile := fs.String("histfile", "", "")
+	useSession := fs.Bool("session", false, "")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if err := checkShell(*shell); err != nil {
+		return err
+	}
+	var session []string
+	if *useSession {
+		data, err := io.ReadAll(stdin)
+		if err != nil {
+			return fmt.Errorf("今のシェルの履歴を受け取れません: %w", err)
+		}
+		session = parseSession(data)
+	}
+	saved, err := readHistfile(*histfile)
+	// 新しいシェルなどでファイルがなくても、今のシェルの分があれば開く
+	if err != nil && len(session) == 0 {
+		return err
+	}
+	// 今のシェルで打った分を、ファイルの履歴より新しいものとして扱う
+	selected, ok, err := pick(latestUnique(append(saved, session...)))
+	if err != nil || !ok {
+		return err
+	}
+	_, err = io.WriteString(stdout, selected)
+	return err
+}
+
+func readHistfile(path string) ([]string, error) {
+	if path == "" {
+		return nil, errors.New("履歴ファイルが指定されていません（HISTFILEを確認してください）")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("履歴ファイルを読めません: %w", err)
+	}
+	return parseZshHistory(data), nil
+}
