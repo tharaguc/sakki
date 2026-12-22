@@ -9,12 +9,16 @@ import (
 	"os"
 )
 
+// versionはリリースビルドで -ldflags "-X main.version=..." により埋め込む。
+var version = "dev"
+
 const usage = `使い方:
   sakki init zsh                          連携コードを標準出力に出す
   sakki pick --shell zsh --histfile PATH [--session]
                                           選択画面を開く（連携コードから呼ばれる）
                                           --session: 今のシェルの履歴を標準入力から
                                           NUL区切り・古い順で受け取る
+  sakki --version                         バージョンを表示する
 
 ~/.zshrc に次の行を書くと、Ctrl+R で選択画面が開く:
   eval "$(sakki init zsh)"
@@ -44,6 +48,9 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		return err
 	case "pick":
 		return runPick(args[1:], stdin, stdout)
+	case "version", "-v", "--version":
+		_, err := fmt.Fprintln(stdout, "sakki", version)
+		return err
 	case "help", "-h", "--help":
 		_, err := io.WriteString(stdout, usage)
 		return err

@@ -34,3 +34,13 @@ func TestRunErrorsPrintNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestRunVersion(t *testing.T) {
+	var out strings.Builder
+	if err := run([]string{"--version"}, strings.NewReader(""), &out); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := out.String(), "sakki "+version+"\n"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
