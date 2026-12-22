@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - run: go vet ./...
+      - run: go test ./...
+      - name: zshとtmuxを入れる
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            brew install tmux
+          else
+            sudo apt-get update && sudo apt-get install -y zsh tmux
+          fi
+      - name: shell-test
+        run: |
+          go build -o "$RUNNER_TEMP/sakki" .
+          bash .claude/skills/shell-test/scripts/run.sh "$RUNNER_TEMP/sakki" zsh
+      - name: 配布用のビルドとformulaの生成を試す
+        run: |
+          packaging/build.sh 0.0.0 "$RUNNER_TEMP/dist"
+          packaging/formula.sh 0.0.0 "$RUNNER_TEMP/dist/checksums.txt" | ruby -c

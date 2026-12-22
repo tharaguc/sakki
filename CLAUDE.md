@@ -33,3 +33,9 @@
 - 変更後は必ず通す: `gofmt -l .`（出力なし）、`go vet ./...`、`go test ./...`
 - 履歴の解析は、シェルごとにテーブル駆動テストを書く
 - キー操作、選択画面、`sakki init`の出力を変えたら、`shell-test` skillも実行する
+
+## リリース
+
+- `main`のCIが通っていることを確かめ、`v0.1.1`の形のタグをpushする。GitHub Actionsがテスト、ビルド、Releasesへの公開、`tharaguc/homebrew-tap`の更新まで行う
+- 公開済みのタグやReleasesのファイルは差し替えない。直すときは新しいバージョンを出す
+- formulaを変えるときは、tapではなく`packaging/formula.sh`を直す
