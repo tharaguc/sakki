@@ -1,4 +1,4 @@
-package main
+package shell
 
 import (
 	"bufio"
@@ -30,7 +30,7 @@ func zshrcPath() (string, error) {
 }
 
 // runSetupは、確認を取ってから.zshrcの末尾に連携コードの行を足す。既存の行は変えない。
-func runSetup(stdin io.Reader, stdout io.Writer) error {
+func Setup(stdin io.Reader, stdout io.Writer) error {
 	path, err := zshrcPath()
 	if err != nil {
 		return err

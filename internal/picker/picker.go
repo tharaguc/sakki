@@ -1,4 +1,5 @@
-package main
+// Package pickerは、履歴からコマンドを選ぶ画面を端末に描く。
+package picker
 
 import (
 	"fmt"

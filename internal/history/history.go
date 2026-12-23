@@ -1,4 +1,5 @@
-package main
+// Package historyは、シェルの履歴を解析する。
+package history
 
 import (
 	"bytes"
@@ -10,7 +11,7 @@ import (
 var zshExtendedPrefix = regexp.MustCompile(`^: *\d+:\d+;`)
 
 // parseZshHistoryはzshの履歴ファイルの中身を、古い順のコマンドに分ける。
-func parseZshHistory(data []byte) []string {
+func ParseZsh(data []byte) []string {
 	var cmds []string
 	var entry []byte
 	add := func() {
@@ -43,7 +44,7 @@ func parseZshHistory(data []byte) []string {
 }
 
 // parseSessionは、連携コードから渡されたNUL区切りの履歴を分ける。
-func parseSession(data []byte) []string {
+func ParseSession(data []byte) []string {
 	var cmds []string
 	for s := range strings.SplitSeq(string(data), "\x00") {
 		if strings.TrimSpace(s) != "" {
@@ -70,7 +71,7 @@ func unmetafy(b []byte) []byte {
 }
 
 // latestUniqueは古い順のコマンドを新しい順に並べ、同じものは最新の1件だけ残す。
-func latestUnique(cmds []string) []string {
+func LatestUnique(cmds []string) []string {
 	seen := make(map[string]bool, len(cmds))
 	out := make([]string, 0, len(cmds))
 	for i := len(cmds) - 1; i >= 0; i-- {

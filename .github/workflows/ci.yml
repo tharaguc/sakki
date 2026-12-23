@@ -37,7 +37,7 @@ jobs:
           fi
       - name: shell-test
         run: |
-          go build -o "$RUNNER_TEMP/sakki" .
+          go build -o "$RUNNER_TEMP/sakki" ./cmd/sakki
           bash .claude/skills/shell-test/scripts/run.sh "$RUNNER_TEMP/sakki" zsh
       - name: 配布用のビルドとformulaの生成を試す
         run: |

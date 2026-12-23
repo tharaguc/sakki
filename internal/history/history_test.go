@@ -1,11 +1,11 @@
-package main
+package history
 
 import (
 	"slices"
 	"testing"
 )
 
-func TestParseZshHistory(t *testing.T) {
+func TestParseZsh(t *testing.T) {
 	tests := []struct {
 		name string
 		in   string
@@ -28,7 +28,7 @@ func TestParseZshHistory(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := parseZshHistory([]byte(tt.in)); !slices.Equal(got, tt.want) {
+			if got := ParseZsh([]byte(tt.in)); !slices.Equal(got, tt.want) {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})
@@ -47,7 +47,7 @@ func TestParseSession(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := parseSession([]byte(tt.in)); !slices.Equal(got, tt.want) {
+			if got := ParseSession([]byte(tt.in)); !slices.Equal(got, tt.want) {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})
@@ -55,7 +55,7 @@ func TestParseSession(t *testing.T) {
 }
 
 func TestLatestUnique(t *testing.T) {
-	got := latestUnique([]string{"a", "b", "a", "c"})
+	got := LatestUnique([]string{"a", "b", "a", "c"})
 	if want := []string{"c", "a", "b"}; !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)
 	}

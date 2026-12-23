@@ -31,6 +31,7 @@
 
 ## 開発
 
+- 構成: `cmd/sakki`（入口）、`internal/history`（履歴の解析）、`internal/picker`（選択画面）、`internal/shell`（`init`と`setup`）
 - 言語はGo。依存は最小限にし、追加するときは理由を説明する
 - 変更後は必ず通す: `gofmt -l .`（出力なし）、`go vet ./...`、`go test ./...`
 - 履歴の解析は、シェルごとにテーブル駆動テストを書く

@@ -1,4 +1,4 @@
-package main
+package picker
 
 import (
 	"fmt"
@@ -14,8 +14,8 @@ import (
 // Escキーと、Escで始まる矢印キーなどを区別するために待つ時間
 const escapeTimeout = 50 * time.Millisecond
 
-// pickはqueryで絞り込んだ選択画面を/dev/ttyに開く。キャンセルされたらokはfalse。
-func pick(items []string, query string) (selected string, ok bool, err error) {
+// Pickはqueryで絞り込んだ選択画面を/dev/ttyに開く。キャンセルされたらokはfalse。
+func Pick(items []string, query string) (selected string, ok bool, err error) {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
 		return "", false, fmt.Errorf("端末を開けません: %w", err)

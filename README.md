@@ -46,7 +46,7 @@ eval "$(sakki init zsh)"
 Goが必要です。
 
 ```bash
-go build -o ~/.local/bin/sakki .
+go build -o ~/.local/bin/sakki ./cmd/sakki
 ```
 
 ## ライセンス

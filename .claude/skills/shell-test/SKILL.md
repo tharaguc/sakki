@@ -12,11 +12,11 @@ description: sakkiのシェル連携を、本物のzsh・bash・fishをtmuxで�
 リポジトリのルートで実行する。tmuxが必要。
 
 ```bash
-go build -o /tmp/sakki-test/sakki .
+go build -o /tmp/sakki-test/sakki ./cmd/sakki
 bash .claude/skills/shell-test/scripts/run.sh /tmp/sakki-test/sakki
 ```
 
-mainパッケージが別の場所にあるなら、`go build`の`.`を合わせる。シェルを絞るときは後ろに並べる: `run.sh <バイナリ> zsh fish`
+シェルを絞るときは後ろに並べる: `run.sh <バイナリ> zsh fish`
 
 スクリプトは一時的なHOMEと架空の履歴を使うので、本物の履歴には触れない。手で試すときも同じようにし、普段のシェルでは試さない。
 

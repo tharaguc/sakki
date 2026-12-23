@@ -7,6 +7,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	"github.com/tharaguc/sakki/internal/history"
+	"github.com/tharaguc/sakki/internal/picker"
+	"github.com/tharaguc/sakki/internal/shell"
 )
 
 // versionはリリースビルドで -ldflags "-X main.version=..." により埋め込む。
@@ -42,7 +46,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		if len(args) != 2 {
 			return errors.New("シェルを1つ指定してください（例: sakki init zsh）")
 		}
-		code, err := initCode(args[1])
+		code, err := shell.InitCode(args[1])
 		if err != nil {
 			return err
 		}
@@ -52,7 +56,7 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		if len(args) != 1 {
 			return errors.New("setupに引数は指定できません")
 		}
-		return runSetup(stdin, stdout)
+		return shell.Setup(stdin, stdout)
 	case "pick":
 		return runPick(args[1:], stdin, stdout)
 	case "version", "-v", "--version":
@@ -74,13 +78,13 @@ const queryEnv = "SAKKI_QUERY"
 func runPick(args []string, stdin io.Reader, stdout io.Writer) error {
 	fs := flag.NewFlagSet("pick", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	shell := fs.String("shell", "", "")
+	shellName := fs.String("shell", "", "")
 	histfile := fs.String("histfile", "", "")
 	useSession := fs.Bool("session", false, "")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if err := checkShell(*shell); err != nil {
+	if err := shell.Check(*shellName); err != nil {
 		return err
 	}
 	var session []string
@@ -89,7 +93,7 @@ func runPick(args []string, stdin io.Reader, stdout io.Writer) error {
 		if err != nil {
 			return fmt.Errorf("今のシェルの履歴を受け取れません: %w", err)
 		}
-		session = parseSession(data)
+		session = history.ParseSession(data)
 	}
 	saved, err := readHistfile(*histfile)
 	// 新しいシェルなどでファイルがなくても、今のシェルの分があれば開く
@@ -97,7 +101,7 @@ func runPick(args []string, stdin io.Reader, stdout io.Writer) error {
 		return err
 	}
 	// 今のシェルで打った分を、ファイルの履歴より新しいものとして扱う
-	selected, ok, err := pick(latestUnique(append(saved, session...)), os.Getenv(queryEnv))
+	selected, ok, err := picker.Pick(history.LatestUnique(append(saved, session...)), os.Getenv(queryEnv))
 	if err != nil || !ok {
 		return err
 	}
@@ -113,5 +117,5 @@ func readHistfile(path string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("履歴ファイルを読めません: %w", err)
 	}
-	return parseZshHistory(data), nil
+	return history.ParseZsh(data), nil
 }

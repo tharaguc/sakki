@@ -1,4 +1,4 @@
-package main
+package shell
 
 import (
 	"os"
@@ -41,7 +41,7 @@ func TestSetup(t *testing.T) {
 				t.Fatal(err)
 			}
 			var out strings.Builder
-			if err := run([]string{"setup"}, strings.NewReader(tt.answer), &out); err != nil {
+			if err := Setup(strings.NewReader(tt.answer), &out); err != nil {
 				t.Fatal(err)
 			}
 			got, err := os.ReadFile(path)
@@ -64,7 +64,7 @@ func TestSetup(t *testing.T) {
 func TestSetupCreatesFileInZdotdir(t *testing.T) {
 	home, dir := setupHome(t), t.TempDir()
 	t.Setenv("ZDOTDIR", dir)
-	if err := run([]string{"setup"}, strings.NewReader("y\n"), &strings.Builder{}); err != nil {
+	if err := Setup(strings.NewReader("y\n"), &strings.Builder{}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(filepath.Join(dir, ".zshrc")); err != nil || string(got) != addedBlock {
@@ -85,7 +85,7 @@ func TestSetupKeepsSymlink(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := run([]string{"setup"}, strings.NewReader("y\n"), &strings.Builder{}); err != nil {
+	if err := Setup(strings.NewReader("y\n"), &strings.Builder{}); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
