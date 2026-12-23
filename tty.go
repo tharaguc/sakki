@@ -14,8 +14,8 @@ import (
 // Escキーと、Escで始まる矢印キーなどを区別するために待つ時間
 const escapeTimeout = 50 * time.Millisecond
 
-// pickは選択画面を/dev/ttyに開く。キャンセルされたらokはfalse。
-func pick(items []string) (selected string, ok bool, err error) {
+// pickはqueryで絞り込んだ選択画面を/dev/ttyに開く。キャンセルされたらokはfalse。
+func pick(items []string, query string) (selected string, ok bool, err error) {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
 		return "", false, fmt.Errorf("端末を開けません: %w", err)
@@ -54,7 +54,7 @@ func pick(items []string) (selected string, ok bool, err error) {
 		}
 	}()
 
-	p := newPicker(items)
+	p := newPicker(items, query)
 	var pending []byte
 	for {
 		cols, rows, err := term.GetSize(fd)

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -91,8 +92,9 @@ type picker struct {
 	offset  int   // 画面の一番上に出すmatchesの添字
 }
 
-func newPicker(items []string) *picker {
-	p := &picker{items: items, lower: make([]string, len(items))}
+// newPickerは、queryで絞り込んだ状態から始める。
+func newPicker(items []string, query string) *picker {
+	p := &picker{items: items, query: cleanQuery(query), lower: make([]string, len(items))}
 	for i, s := range items {
 		p.lower[i] = strings.ToLower(s)
 	}
@@ -100,9 +102,26 @@ func newPicker(items []string) *picker {
 	return p
 }
 
+// cleanQueryは、入力欄にあった文字を1行の絞り込みの文字に直す。
+func cleanQuery(s string) []rune {
+	return []rune(strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		case unicode.IsControl(r):
+			return -1
+		}
+		return r
+	}, s))
+}
+
+func (p *picker) terms() []string {
+	return strings.Fields(strings.ToLower(string(p.query)))
+}
+
 // filterは、空白で区切った語をすべて含むコマンドに絞る。大文字と小文字は区別しない。
 func (p *picker) filter() {
-	terms := strings.Fields(strings.ToLower(string(p.query)))
+	terms := p.terms()
 	p.matches = p.matches[:0]
 	p.cursor, p.offset = 0, 0
 next:
@@ -145,9 +164,19 @@ func (p *picker) handle(k key) (selected string, ok, done bool) {
 	return "", false, false
 }
 
+const (
+	previewMinRows = 14 // これより低い画面では全文を出さない
+	previewLines   = 5
+)
+
 // renderは画面全体を描く文字列を返す。
+// 上から、入力欄、件数、一覧、選択中のコマンドの全文の順に並べる。
 func (p *picker) render(cols, rows int) string {
 	height := max(rows-2, 1)
+	preview := rows >= previewMinRows
+	if preview {
+		height -= previewLines + 1
+	}
 	if p.cursor < p.offset {
 		p.offset = p.cursor
 	}
@@ -165,8 +194,9 @@ func (p *picker) render(cols, rows int) string {
 	b.WriteString("\x1b[H> " + string(query) + "\x1b[K\r\n")
 	status := fmt.Sprintf("  %d/%d  Enter:入力欄に入れる  Esc:閉じる", len(p.matches), len(p.items))
 	b.WriteString("\x1b[2m" + truncate(status, cols-1) + "\x1b[0m\x1b[K")
+	terms := p.terms()
 	for i := p.offset; i < min(p.offset+height, len(p.matches)); i++ {
-		line := truncate(displayLine(p.items[p.matches[i]]), cols-3)
+		line := styled(truncateCells(toCells(p.items[p.matches[i]], terms), cols-3))
 		b.WriteString("\r\n")
 		if i == p.cursor {
 			b.WriteString("\x1b[7m> " + line + "\x1b[0m\x1b[K")
@@ -174,24 +204,112 @@ func (p *picker) render(cols, rows int) string {
 			b.WriteString("  " + line + "\x1b[K")
 		}
 	}
-	fmt.Fprintf(&b, "\x1b[J\x1b[1;%dH", 3+textWidth(string(query)))
+	b.WriteString("\x1b[J")
+	if preview && len(p.matches) > 0 {
+		fmt.Fprintf(&b, "\x1b[%d;1H\x1b[2m%s\x1b[0m", rows-previewLines, strings.Repeat("─", max(cols-1, 0)))
+		cells := toCells(p.items[p.matches[p.cursor]], terms)
+		for _, line := range wrapCells(cells, cols-3, previewLines) {
+			b.WriteString("\r\n  " + styled(line))
+		}
+	}
+	fmt.Fprintf(&b, "\x1b[1;%dH", 3+textWidth(string(query)))
 	return b.String()
 }
 
-// displayLineはコマンドを1行で安全に表示できる形にする。
+// cellは画面に出す1文字。hitは絞り込みの語に一致した部分。
+type cell struct {
+	r   rune
+	hit bool
+}
+
+const newlineMark = '↵'
+
+// toCellsはコマンドを、一致した部分の印を付けて表示用の文字に変える。
 // 履歴に含まれる制御文字が、端末への命令として働くのを防ぐ。
-func displayLine(s string) string {
-	return strings.Map(func(r rune) rune {
+func toCells(s string, terms []string) []cell {
+	runes := []rune(s)
+	cells := make([]cell, len(runes))
+	lower := make([]rune, len(runes))
+	for i, r := range runes {
+		lower[i] = unicode.ToLower(r)
 		switch {
 		case r == '\n':
-			return '↵'
+			r = newlineMark
 		case r == '\t':
-			return ' '
+			r = ' '
 		case unicode.IsControl(r):
-			return utf8.RuneError
+			r = utf8.RuneError
 		}
-		return r
-	}, s)
+		cells[i].r = r
+	}
+	for _, term := range terms {
+		t := []rune(term)
+		for i := 0; i+len(t) <= len(lower); i++ {
+			if slices.Equal(lower[i:i+len(t)], t) {
+				for k := range t {
+					cells[i+k].hit = true
+				}
+			}
+		}
+	}
+	return cells
+}
+
+// styledは一致した部分に色を付けた文字列を返す。
+func styled(cells []cell) string {
+	var b strings.Builder
+	hit := false
+	for _, c := range cells {
+		if c.hit != hit {
+			hit = c.hit
+			if hit {
+				b.WriteString("\x1b[1;33m")
+			} else {
+				b.WriteString("\x1b[22;39m")
+			}
+		}
+		b.WriteRune(c.r)
+	}
+	if hit {
+		b.WriteString("\x1b[22;39m")
+	}
+	return b.String()
+}
+
+// wrapCellsは表示幅と改行で折り返す。maxLinesに収まらなければ最後の行に「…」を付ける。
+func wrapCells(cells []cell, limit, maxLines int) [][]cell {
+	if limit < 2 {
+		return nil
+	}
+	var lines [][]cell
+	start, n := 0, 0
+	for i, c := range cells {
+		w := runeWidth(c.r)
+		if n+w > limit {
+			lines = append(lines, cells[start:i])
+			start, n = i, 0
+		}
+		n += w
+		if c.r == newlineMark {
+			lines = append(lines, cells[start:i+1])
+			start, n = i+1, 0
+		}
+		if len(lines) > maxLines {
+			break
+		}
+	}
+	if start < len(cells) {
+		lines = append(lines, cells[start:])
+	}
+	if len(lines) > maxLines {
+		lines = lines[:maxLines]
+		last := slices.Clone(lines[maxLines-1])
+		for len(last) > 0 && cellsWidth(last)+1 > limit {
+			last = last[:len(last)-1]
+		}
+		lines[maxLines-1] = append(last, cell{r: '…'})
+	}
+	return lines
 }
 
 func runeWidth(r rune) int {
@@ -213,21 +331,33 @@ func textWidth(s string) int {
 	return n
 }
 
-// truncateは表示幅がlimitを超える文字列を切り、末尾に「…」を付ける。
-func truncate(s string, limit int) string {
-	if limit <= 0 {
-		return ""
+func cellsWidth(cells []cell) int {
+	n := 0
+	for _, c := range cells {
+		n += runeWidth(c.r)
 	}
-	if textWidth(s) <= limit {
-		return s
+	return n
+}
+
+// truncateCellsは表示幅がlimitを超える分を切り、末尾に「…」を付ける。
+func truncateCells(cells []cell, limit int) []cell {
+	if limit <= 0 {
+		return nil
+	}
+	if cellsWidth(cells) <= limit {
+		return cells
 	}
 	n := 0
-	for i, r := range s {
-		w := runeWidth(r)
+	for i, c := range cells {
+		w := runeWidth(c.r)
 		if n+w > limit-1 {
-			return s[:i] + "…"
+			return append(slices.Clone(cells[:i]), cell{r: '…'})
 		}
 		n += w
 	}
-	return s
+	return cells
+}
+
+func truncate(s string, limit int) string {
+	return styled(truncateCells(toCells(s, nil), limit))
 }

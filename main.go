@@ -19,6 +19,7 @@ const usage = `使い方:
                                           選択画面を開く（連携コードから呼ばれる）
                                           --session: 今のシェルの履歴を標準入力から
                                           NUL区切り・古い順で受け取る
+                                          環境変数SAKKI_QUERY: 最初の絞り込みの文字
   sakki --version                         バージョンを表示する
 
 自分で設定する場合は、~/.zshrc に次の行を書く:
@@ -65,6 +66,10 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 	}
 }
 
+// queryEnvは、入力途中の文字を連携コードから受け取る環境変数。
+// 秘密情報が含まれていてもpsで他の利用者に見えないよう、引数にはしない。
+const queryEnv = "SAKKI_QUERY"
+
 // runPickは選ばれたコマンドだけをstdoutに出す。キャンセル時は何も出さない。
 func runPick(args []string, stdin io.Reader, stdout io.Writer) error {
 	fs := flag.NewFlagSet("pick", flag.ContinueOnError)
@@ -92,7 +97,7 @@ func runPick(args []string, stdin io.Reader, stdout io.Writer) error {
 		return err
 	}
 	// 今のシェルで打った分を、ファイルの履歴より新しいものとして扱う
-	selected, ok, err := pick(latestUnique(append(saved, session...)))
+	selected, ok, err := pick(latestUnique(append(saved, session...)), os.Getenv(queryEnv))
 	if err != nil || !ok {
 		return err
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -58,7 +59,7 @@ func TestPickerSelect(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := newPicker(items)
+			p := newPicker(items, "")
 			typeQuery(p, tt.query)
 			var got string
 			var ok, done bool
@@ -73,7 +74,7 @@ func TestPickerSelect(t *testing.T) {
 }
 
 func TestRenderScrolls(t *testing.T) {
-	p := newPicker([]string{"cmd-a", "cmd-b", "cmd-c", "cmd-d"})
+	p := newPicker([]string{"cmd-a", "cmd-b", "cmd-c", "cmd-d"}, "")
 	for range 3 {
 		p.handle(key{kind: keyDown})
 	}
@@ -83,9 +84,78 @@ func TestRenderScrolls(t *testing.T) {
 	}
 }
 
-func TestDisplayLine(t *testing.T) {
-	if got, want := displayLine("a\n\tb\x1b[2J\u009b"), "a↵ b\ufffd[2J\ufffd"; got != want {
-		t.Errorf("got %q, want %q", got, want)
+func TestToCells(t *testing.T) {
+	tests := []struct {
+		name  string
+		in    string
+		terms []string
+		want  string
+	}{
+		{"制御文字を無害にする", "a\n\tb\x1b[2J\u009b", nil, "a↵ b\ufffd[2J\ufffd"},
+		{"大文字と小文字を区別しない", "Git push", []string{"git"}, "<Git> push"},
+		{"すべての一致", "aXa", []string{"a"}, "<a>X<a>"},
+		{"重なりとつながり", "abcd", []string{"ab", "bc"}, "<abc>d"},
+		{"日本語", "echo 日本語", []string{"本"}, "echo 日<本>語"},
+	}
+	mark := strings.NewReplacer("\x1b[1;33m", "<", "\x1b[22;39m", ">")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := mark.Replace(styled(toCells(tt.in, tt.terms))); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestInitialQuery(t *testing.T) {
+	p := newPicker([]string{"git status", "ls", "git push"}, "git\n\x1bpu")
+	if got := string(p.query); got != "git pu" {
+		t.Errorf("query = %q", got)
+	}
+	if got, ok, _ := p.handle(key{kind: keyEnter}); !ok || got != "git push" {
+		t.Errorf("got %q, %v", got, ok)
+	}
+}
+
+func TestWrapCells(t *testing.T) {
+	tests := []struct {
+		name     string
+		in       string
+		limit    int
+		maxLines int
+		want     []string
+	}{
+		{"1行", "abc", 5, 3, []string{"abc"}},
+		{"折り返し", "abcdefg", 3, 3, []string{"abc", "def", "g"}},
+		{"全角は幅2", "あいう", 5, 3, []string{"あい", "う"}},
+		{"改行", "a\nb", 5, 3, []string{"a↵", "b"}},
+		{"改行の印が幅を超える", "abc\nd", 3, 3, []string{"abc", "↵", "d"}},
+		{"収まらない", "abcdefg", 3, 2, []string{"abc", "de…"}},
+		{"行数が多い", "a\nb\nc\nd", 5, 2, []string{"a↵", "b↵…"}},
+		{"ちょうど収まる", "abcdef", 3, 2, []string{"abc", "def"}},
+		{"狭すぎる", "abc", 1, 2, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			for _, line := range wrapCells(toCells(tt.in, nil), tt.limit, tt.maxLines) {
+				got = append(got, styled(line))
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestRenderPreview(t *testing.T) {
+	long := "echo " + strings.Repeat("x", 50) + "END"
+	p := newPicker([]string{long}, "")
+	if out := p.render(40, previewMinRows); !strings.Contains(out, "END") {
+		t.Errorf("全文が出ていない: %q", out)
+	}
+	if out := p.render(40, previewMinRows-1); strings.Contains(out, "END") {
+		t.Errorf("低い画面で全文が出ている: %q", out)
 	}
 }
 

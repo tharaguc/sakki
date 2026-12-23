@@ -134,6 +134,18 @@ test_pick() {
   pass run
 }
 
+test_query() {
+  start query || { fail query "プロンプトが出ない"; return; }
+  tm send-keys -t "$SESSION" -l target
+  wait_until line_is "READY> target" || { fail query "文字を入力できない"; return; }
+  tm send-keys -t "$SESSION" C-r
+  wait_until shows "$TARGET" || { fail query "一致するコマンドが出ない"; return; }
+  hides decoy_one || { fail query "入力途中の文字で絞り込まれていない"; return; }
+  tm send-keys -t "$SESSION" Enter
+  wait_until line_is "READY> $TARGET" || { fail query "選んだコマンドに置き換わらない"; return; }
+  pass query
+}
+
 test_cancel() {
   start cancel || { fail cancel "プロンプトが出ない"; return; }
   tm send-keys -t "$SESSION" -l echo
@@ -158,6 +170,7 @@ for SH in "$@"; do
   fi
   ran=1
   test_pick
+  test_query
   test_cancel
 done
 
