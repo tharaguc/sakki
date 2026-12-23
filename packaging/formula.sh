@@ -48,8 +48,13 @@ $linux_amd64
 
   def caveats
     <<~EOS
-      Add this line to the end of ~/.zshrc:
-        eval "\$(sakki init zsh)"
+      ==================================================
+        あと1ステップ / One more step:
+
+            sakki setup
+
+        Ctrl+R で使えるようになります / Enables Ctrl+R
+      ==================================================
     EOS
   end
 

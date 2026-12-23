@@ -14,9 +14,12 @@
 
 ```bash
 brew install tharaguc/tap/sakki
+sakki setup
 ```
 
-`~/.zshrc`の末尾に次の行を足し、ターミナルを開き直します。
+`sakki setup`は、確認を取ってから`~/.zshrc`の末尾に設定を1つ追加します。終わったら、ターミナルを開き直してください。
+
+自分で設定する場合は、`sakki setup`の代わりに次の行を`~/.zshrc`の末尾に足します。
 
 ```zsh
 eval "$(sakki init zsh)"

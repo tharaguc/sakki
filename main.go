@@ -13,6 +13,7 @@ import (
 var version = "dev"
 
 const usage = `使い方:
+  sakki setup                             確認のうえ、.zshrc に連携の設定を追加する
   sakki init zsh                          連携コードを標準出力に出す
   sakki pick --shell zsh --histfile PATH [--session]
                                           選択画面を開く（連携コードから呼ばれる）
@@ -20,7 +21,7 @@ const usage = `使い方:
                                           NUL区切り・古い順で受け取る
   sakki --version                         バージョンを表示する
 
-~/.zshrc に次の行を書くと、Ctrl+R で選択画面が開く:
+自分で設定する場合は、~/.zshrc に次の行を書く:
   eval "$(sakki init zsh)"
 `
 
@@ -46,6 +47,11 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		}
 		_, err = io.WriteString(stdout, code)
 		return err
+	case "setup":
+		if len(args) != 1 {
+			return errors.New("setupに引数は指定できません")
+		}
+		return runSetup(stdin, stdout)
 	case "pick":
 		return runPick(args[1:], stdin, stdout)
 	case "version", "-v", "--version":
