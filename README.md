@@ -8,7 +8,7 @@
 
 ## 対応状況
 
-今はzshだけに対応しています。macOSとLinux（Ubuntu）で動作を確認しています。bashとfishには今後対応する予定です。
+zshとfishに対応しています。macOSとLinux（Ubuntu）で動作を確認しています。bashには対応していません。
 
 ## インストール
 
@@ -17,12 +17,20 @@ brew install tharaguc/tap/sakki
 sakki setup
 ```
 
-`sakki setup`は、確認を取ってから`~/.zshrc`の末尾に設定を1つ追加します。終わったら、ターミナルを開き直してください。
+`sakki setup`は、確認を取ってから、ログインシェルの設定ファイルの末尾に連携の行を追加します。ログインシェル以外で使う場合は、`sakki setup fish`のように指定します。終わったら、ターミナルを開き直してください。
 
-自分で設定する場合は、`sakki setup`の代わりに次の行を`~/.zshrc`の末尾に足します。
+自分で設定する場合は、`sakki setup`の代わりに、設定ファイルの末尾に次の行を足します。
+
+zsh（`~/.zshrc`）:
 
 ```zsh
 eval "$(sakki init zsh)"
+```
+
+fish（`~/.config/fish/config.fish`）:
+
+```fish
+sakki init fish | source
 ```
 
 ## 使い方
@@ -39,7 +47,7 @@ eval "$(sakki init zsh)"
 | `Ctrl+U` | 絞り込みの文字を消す |
 | `Esc` / `Ctrl+C` / `Ctrl+G` | 閉じる（入力途中の文字は残る） |
 
-今のシェルで打ったコマンドが上に、履歴ファイルのコマンドがその下に、それぞれ新しい順で並びます。
+コマンドは新しい順に並びます。zshでは、今のシェルで打ったコマンドが上に、履歴ファイルのコマンドがその下に並びます。fishのプライベートモードでは、履歴を表示しません。
 
 ## ソースからビルド
 

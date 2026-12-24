@@ -7,13 +7,14 @@ import (
 	"testing"
 )
 
-const addedBlock = "# sakki: Ctrl+R で履歴から選ぶ\n" + zshrcLine + "\n"
+const addedBlock = "# sakki: Ctrl+R で履歴から選ぶ\n" + zshLine + "\n"
 
 func setupHome(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("ZDOTDIR", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
 	return home
 }
 
@@ -41,7 +42,7 @@ func TestSetup(t *testing.T) {
 				t.Fatal(err)
 			}
 			var out strings.Builder
-			if err := Setup(strings.NewReader(tt.answer), &out); err != nil {
+			if err := Setup("zsh", strings.NewReader(tt.answer), &out); err != nil {
 				t.Fatal(err)
 			}
 			got, err := os.ReadFile(path)
@@ -64,7 +65,7 @@ func TestSetup(t *testing.T) {
 func TestSetupCreatesFileInZdotdir(t *testing.T) {
 	home, dir := setupHome(t), t.TempDir()
 	t.Setenv("ZDOTDIR", dir)
-	if err := Setup(strings.NewReader("y\n"), &strings.Builder{}); err != nil {
+	if err := Setup("zsh", strings.NewReader("y\n"), &strings.Builder{}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.ReadFile(filepath.Join(dir, ".zshrc")); err != nil || string(got) != addedBlock {
@@ -85,7 +86,7 @@ func TestSetupKeepsSymlink(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	if err := Setup(strings.NewReader("y\n"), &strings.Builder{}); err != nil {
+	if err := Setup("zsh", strings.NewReader("y\n"), &strings.Builder{}); err != nil {
 		t.Fatal(err)
 	}
 	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
@@ -93,5 +94,29 @@ func TestSetupKeepsSymlink(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(target); string(got) != addedBlock {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestSetupFish(t *testing.T) {
+	home := setupHome(t)
+	path := filepath.Join(home, ".config", "fish", "config.fish")
+	want := "# sakki: Ctrl+R で履歴から選ぶ\n" + fishLine + "\n"
+	for range 2 { // 2回目は設定済みなので変わらない
+		if err := Setup("fish", strings.NewReader("y\n"), &strings.Builder{}); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := os.ReadFile(path); err != nil || string(got) != want {
+			t.Errorf("got %q, %v; want %q", got, err, want)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(home, ".zshrc")); !os.IsNotExist(err) {
+		t.Errorf(".zshrcにも書いた: %v", err)
+	}
+}
+
+func TestSetupUnsupported(t *testing.T) {
+	setupHome(t)
+	if err := Setup("bash", strings.NewReader("y\n"), &strings.Builder{}); err == nil {
+		t.Error("エラーにならない")
 	}
 }

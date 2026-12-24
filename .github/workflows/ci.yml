@@ -28,17 +28,17 @@ jobs:
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
       - run: go vet ./...
       - run: go test ./...
-      - name: zshとtmuxを入れる
+      - name: シェルとtmuxを入れる
         run: |
           if [ "$RUNNER_OS" = macOS ]; then
-            brew install tmux
+            brew install tmux fish
           else
-            sudo apt-get update && sudo apt-get install -y zsh tmux
+            sudo apt-get update && sudo apt-get install -y zsh fish tmux
           fi
       - name: shell-test
         run: |
           go build -o "$RUNNER_TEMP/sakki" ./cmd/sakki
-          bash .claude/skills/shell-test/scripts/run.sh "$RUNNER_TEMP/sakki" zsh
+          bash .claude/skills/shell-test/scripts/run.sh "$RUNNER_TEMP/sakki" zsh fish
       - name: 配布用のビルドとformulaの生成を試す
         run: |
           packaging/build.sh 0.0.0 "$RUNNER_TEMP/dist"

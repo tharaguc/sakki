@@ -17,17 +17,19 @@ import (
 var version = "dev"
 
 const usage = `使い方:
-  sakki setup                             確認のうえ、.zshrc に連携の設定を追加する
-  sakki init zsh                          連携コードを標準出力に出す
-  sakki pick --shell zsh --histfile PATH [--session]
+  sakki setup [zsh|fish]                  確認のうえ、シェルの設定ファイルに連携を追加する
+                                          （省略時はログインシェル）
+  sakki init zsh|fish                         連携コードを標準出力に出す
+  sakki pick --shell zsh|fish --histfile PATH [--session]
                                           選択画面を開く（連携コードから呼ばれる）
                                           --session: 今のシェルの履歴を標準入力から
                                           NUL区切り・古い順で受け取る
                                           環境変数SAKKI_QUERY: 最初の絞り込みの文字
   sakki --version                         バージョンを表示する
 
-自分で設定する場合は、~/.zshrc に次の行を書く:
-  eval "$(sakki init zsh)"
+自分で設定する場合は、次の行を書く:
+  ~/.zshrc                    eval "$(sakki init zsh)"
+  ~/.config/fish/config.fish  sakki init fish | source
 `
 
 func main() {
@@ -53,10 +55,17 @@ func run(args []string, stdin io.Reader, stdout io.Writer) error {
 		_, err = io.WriteString(stdout, code)
 		return err
 	case "setup":
-		if len(args) != 1 {
-			return errors.New("setupに引数は指定できません")
+		switch len(args) {
+		case 1:
+			name := shell.LoginShell()
+			if _, err := shell.InitCode(name); err != nil {
+				return fmt.Errorf("%w\n使うシェルを指定してください（例: sakki setup zsh）", err)
+			}
+			return shell.Setup(name, stdin, stdout)
+		case 2:
+			return shell.Setup(args[1], stdin, stdout)
 		}
-		return shell.Setup(stdin, stdout)
+		return errors.New("シェルは1つだけ指定できます（例: sakki setup zsh）")
 	case "pick":
 		return runPick(args[1:], stdin, stdout)
 	case "version", "-v", "--version":
@@ -84,8 +93,14 @@ func runPick(args []string, stdin io.Reader, stdout io.Writer) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if err := shell.Check(*shellName); err != nil {
-		return err
+	var parse func([]byte) []string
+	switch *shellName {
+	case "zsh":
+		parse = history.ParseZsh
+	case "fish":
+		parse = history.ParseFish
+	default:
+		return shell.UnsupportedError(*shellName)
 	}
 	var session []string
 	if *useSession {
@@ -95,7 +110,7 @@ func runPick(args []string, stdin io.Reader, stdout io.Writer) error {
 		}
 		session = history.ParseSession(data)
 	}
-	saved, err := readHistfile(*histfile)
+	saved, err := readHistfile(*histfile, parse)
 	// 新しいシェルなどでファイルがなくても、今のシェルの分があれば開く
 	if err != nil && len(session) == 0 {
 		return err
@@ -109,13 +124,13 @@ func runPick(args []string, stdin io.Reader, stdout io.Writer) error {
 	return err
 }
 
-func readHistfile(path string) ([]string, error) {
+func readHistfile(path string, parse func([]byte) []string) ([]string, error) {
 	if path == "" {
-		return nil, errors.New("履歴ファイルが指定されていません（HISTFILEを確認してください）")
+		return nil, errors.New("履歴ファイルが指定されていません（履歴を保存しない設定になっていないか確認してください）")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("履歴ファイルを読めません: %w", err)
 	}
-	return history.ParseZsh(data), nil
+	return parse(data), nil
 }

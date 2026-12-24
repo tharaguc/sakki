@@ -6,12 +6,37 @@ import (
 )
 
 func TestRunInit(t *testing.T) {
-	var out strings.Builder
-	if err := run([]string{"init", "zsh"}, strings.NewReader(""), &out); err != nil {
-		t.Fatal(err)
+	for name, want := range map[string]string{"zsh": "bindkey", "fish": "bind "} {
+		var out strings.Builder
+		if err := run([]string{"init", name}, strings.NewReader(""), &out); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("%s: キー割り当てがない: %q", name, out.String())
+		}
 	}
-	if !strings.Contains(out.String(), "bindkey") {
-		t.Errorf("キー割り当てがない: %q", out.String())
+}
+
+func TestRunSetupUsesLoginShell(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("ZDOTDIR", "")
+	t.Setenv("XDG_CONFIG_HOME", "")
+	tests := []struct {
+		login, want string
+		ok          bool
+	}{
+		{"/bin/zsh", ".zshrc", true},
+		{"/opt/homebrew/bin/fish", "config.fish", true},
+		{"/bin/bash", "", false},
+		{"", "", false},
+	}
+	for _, tt := range tests {
+		t.Setenv("SHELL", tt.login)
+		var out strings.Builder
+		err := run([]string{"setup"}, strings.NewReader("n\n"), &out)
+		if (err == nil) != tt.ok || !strings.Contains(out.String(), tt.want) {
+			t.Errorf("SHELL=%q: %v, %q", tt.login, err, out.String())
+		}
 	}
 }
 
