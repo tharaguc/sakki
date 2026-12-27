@@ -22,7 +22,18 @@ const (
 	keyDown
 	keyBackspace
 	keyClear
+	keyDeleteWord
+	keyLeft
+	keyRight
+	keyHome
+	keyEnd
+	keyPageUp
+	keyPageDown
+	keyPasteStart // 貼り付けの始まり。終わりの印（pasteEnd）までは操作として扱わない
 )
+
+// 端末が貼り付けた文字の後ろに付ける印
+const pasteEnd = "\x1b[201~"
 
 type key struct {
 	kind keyKind
@@ -48,6 +59,12 @@ func decodeKey(b []byte) (key, int) {
 		return key{kind: keyBackspace}, 1
 	case 0x15: // Ctrl+U
 		return key{kind: keyClear}, 1
+	case 0x17: // Ctrl+W
+		return key{kind: keyDeleteWord}, 1
+	case 0x01: // Ctrl+A
+		return key{kind: keyHome}, 1
+	case 0x05: // Ctrl+E
+		return key{kind: keyEnd}, 1
 	case 0x1b:
 		return decodeEscape(b)
 	}
@@ -77,6 +94,27 @@ func decodeEscape(b []byte) (key, int) {
 			return key{kind: keyUp}, i + 1
 		case 'B':
 			return key{kind: keyDown}, i + 1
+		case 'C':
+			return key{kind: keyRight}, i + 1
+		case 'D':
+			return key{kind: keyLeft}, i + 1
+		case 'H':
+			return key{kind: keyHome}, i + 1
+		case 'F':
+			return key{kind: keyEnd}, i + 1
+		case '~':
+			switch string(b[2:i]) {
+			case "1", "7":
+				return key{kind: keyHome}, i + 1
+			case "4", "8":
+				return key{kind: keyEnd}, i + 1
+			case "5":
+				return key{kind: keyPageUp}, i + 1
+			case "6":
+				return key{kind: keyPageDown}, i + 1
+			case "200":
+				return key{kind: keyPasteStart}, i + 1
+			}
 		}
 		return key{}, i + 1
 	}
@@ -88,9 +126,11 @@ type picker struct {
 	items   []string // 新しい順
 	lower   []string
 	query   []rune
+	pos     int   // queryの中のカーソル位置
 	matches []int // itemsの添字
 	cursor  int   // matchesの添字
 	offset  int   // 画面の一番上に出すmatchesの添字
+	height  int   // 最後に描いた一覧の行数
 }
 
 // newPickerは、queryで絞り込んだ状態から始める。
@@ -99,6 +139,7 @@ func newPicker(items []string, query string) *picker {
 	for i, s := range items {
 		p.lower[i] = strings.ToLower(s)
 	}
+	p.pos = len(p.query)
 	p.filter()
 	return p
 }
@@ -136,6 +177,41 @@ next:
 	}
 }
 
+// insertはカーソル位置に文字を入れて絞り込む。改行は空白に、ほかの制御文字は捨てる。
+func (p *picker) insert(s string) {
+	add := cleanQuery(s)
+	p.query = slices.Insert(p.query, p.pos, add...)
+	p.pos += len(add)
+	p.filter()
+}
+
+// deleteBackはstartからカーソル位置までを消して絞り込む。
+func (p *picker) deleteBack(start int) {
+	if start == p.pos {
+		return
+	}
+	p.query = slices.Delete(p.query, start, p.pos)
+	p.pos = start
+	p.filter()
+}
+
+// wordStartは、カーソルの前にある語の先頭の位置を返す。
+func (p *picker) wordStart() int {
+	i := p.pos
+	for i > 0 && unicode.IsSpace(p.query[i-1]) {
+		i--
+	}
+	for i > 0 && !unicode.IsSpace(p.query[i-1]) {
+		i--
+	}
+	return i
+}
+
+// moveは選択をn件動かし、端で止める。
+func (p *picker) move(n int) {
+	p.cursor = max(min(p.cursor+n, len(p.matches)-1), 0)
+}
+
 // handleはキーを1つ処理する。doneがtrueなら画面を閉じ、okがtrueならselectedが選ばれている。
 func (p *picker) handle(k key) (selected string, ok, done bool) {
 	switch k.kind {
@@ -147,19 +223,29 @@ func (p *picker) handle(k key) (selected string, ok, done bool) {
 		}
 		return p.items[p.matches[p.cursor]], true, true
 	case keyUp:
-		p.cursor = max(p.cursor-1, 0)
+		p.move(-1)
 	case keyDown:
-		p.cursor = max(min(p.cursor+1, len(p.matches)-1), 0)
+		p.move(1)
+	case keyPageUp:
+		p.move(-max(p.height, 1))
+	case keyPageDown:
+		p.move(max(p.height, 1))
+	case keyLeft:
+		p.pos = max(p.pos-1, 0)
+	case keyRight:
+		p.pos = min(p.pos+1, len(p.query))
+	case keyHome:
+		p.pos = 0
+	case keyEnd:
+		p.pos = len(p.query)
 	case keyRune:
-		p.query = append(p.query, k.r)
-		p.filter()
+		p.insert(string(k.r))
 	case keyBackspace:
-		if len(p.query) > 0 {
-			p.query = p.query[:len(p.query)-1]
-			p.filter()
-		}
+		p.deleteBack(max(p.pos-1, 0))
+	case keyDeleteWord:
+		p.deleteBack(p.wordStart())
 	case keyClear:
-		p.query = nil
+		p.query, p.pos = nil, 0
 		p.filter()
 	}
 	return "", false, false
@@ -178,6 +264,7 @@ func (p *picker) render(cols, rows int) string {
 	if preview {
 		height -= previewLines + 1
 	}
+	p.height = height
 	if p.cursor < p.offset {
 		p.offset = p.cursor
 	}
@@ -185,14 +272,10 @@ func (p *picker) render(cols, rows int) string {
 		p.offset = p.cursor - height + 1
 	}
 
-	// 入力が長いときは末尾を見せる
-	query := p.query
-	for len(query) > 0 && textWidth(string(query)) > cols-3 {
-		query = query[1:]
-	}
+	query, queryCursor := p.visibleQuery(cols - 3)
 
 	var b strings.Builder
-	b.WriteString("\x1b[H> " + string(query) + "\x1b[K\r\n")
+	b.WriteString("\x1b[H> " + query + "\x1b[K\r\n")
 	status := fmt.Sprintf("  %d/%d  Enter:入力欄に入れる  Esc:閉じる", len(p.matches), len(p.items))
 	b.WriteString("\x1b[2m" + truncate(status, cols-1) + "\x1b[0m\x1b[K")
 	terms := p.terms()
@@ -213,8 +296,32 @@ func (p *picker) render(cols, rows int) string {
 			b.WriteString("\r\n  " + styled(line))
 		}
 	}
-	fmt.Fprintf(&b, "\x1b[1;%dH", 3+textWidth(string(query)))
+	fmt.Fprintf(&b, "\x1b[1;%dH", 3+queryCursor)
 	return b.String()
+}
+
+// visibleQueryは、絞り込みの文字のうちlimitの幅に収まる部分と、その中でのカーソルの桁を返す。
+// 収まらないときは、カーソルが見える範囲を選ぶ。
+func (p *picker) visibleQuery(limit int) (string, int) {
+	start, before := p.pos, 0
+	for start > 0 {
+		w := runeWidth(p.query[start-1])
+		if before+w > limit {
+			break
+		}
+		before += w
+		start--
+	}
+	end, n := p.pos, before
+	for end < len(p.query) {
+		w := runeWidth(p.query[end])
+		if n+w > limit {
+			break
+		}
+		n += w
+		end++
+	}
+	return string(p.query[start:end]), before
 }
 
 // cellは画面に出す1文字。hitは絞り込みの語に一致した部分。
@@ -322,14 +429,6 @@ func runeWidth(r rune) int {
 		return 2
 	}
 	return 1
-}
-
-func textWidth(s string) int {
-	n := 0
-	for _, r := range s {
-		n += runeWidth(r)
-	}
-	return n
 }
 
 func cellsWidth(cells []cell) int {

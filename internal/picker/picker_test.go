@@ -21,7 +21,17 @@ func TestDecodeKey(t *testing.T) {
 		{"上", "\x1b[A", key{kind: keyUp}, 3},
 		{"下（アプリケーションモード）", "\x1bOB", key{kind: keyDown}, 3},
 		{"Escは続きを待つ", "\x1b", key{}, 0},
-		{"未対応の並びは読み飛ばす", "\x1b[200~x", key{}, 6},
+		{"未対応の並びは読み飛ばす", "\x1b[15~x", key{}, 5},
+		{"貼り付けの始まり", "\x1b[200~x", key{kind: keyPasteStart}, 6},
+		{"PageUp", "\x1b[5~", key{kind: keyPageUp}, 4},
+		{"PageDown", "\x1b[6~", key{kind: keyPageDown}, 4},
+		{"左", "\x1b[D", key{kind: keyLeft}, 3},
+		{"右（アプリケーションモード）", "\x1bOC", key{kind: keyRight}, 3},
+		{"Home", "\x1b[1~", key{kind: keyHome}, 4},
+		{"End", "\x1b[F", key{kind: keyEnd}, 3},
+		{"Ctrl+A", "\x01", key{kind: keyHome}, 1},
+		{"Ctrl+E", "\x05", key{kind: keyEnd}, 1},
+		{"Ctrl+W", "\x17", key{kind: keyDeleteWord}, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -176,5 +186,104 @@ func TestTruncate(t *testing.T) {
 		if got := truncate(tt.in, tt.limit); got != tt.want {
 			t.Errorf("truncate(%q, %d) = %q, want %q", tt.in, tt.limit, got, tt.want)
 		}
+	}
+}
+
+func TestQueryEditing(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+		pos  int
+	}{
+		{"途中に入れる", "gt\x1b[Di", "git", 2},
+		{"途中の文字を消す", "gxit\x1b[D\x1b[D\x7f", "git", 1},
+		{"先頭と末尾", "it\x01g\x05!", "git!", 4},
+		{"端で止まる", "a\x1b[D\x1b[D\x1b[D\x7fb\x1b[C\x1b[C\x1b[Cc", "bac", 3},
+		{"1語消す", "git push\x17", "git ", 4},
+		{"後ろの空白ごと1語消す", "git push  \x17", "git ", 4},
+		{"カーソルより後ろは残す", "git push\x1b[D\x1b[D\x17", "git sh", 4},
+		{"空で1語消す", "\x17", "", 0},
+		{"全部消してから打つ", "abc\x1b[D\x15x", "x", 1},
+		{"日本語", "日語\x1b[D本", "日本語", 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newPicker([]string{"git push"}, "")
+			var in decoder
+			in.feed(p, []byte(tt.in))
+			if got := string(p.query); got != tt.want || p.pos != tt.pos {
+				t.Errorf("got %q, %d; want %q, %d", got, p.pos, tt.want, tt.pos)
+			}
+		})
+	}
+}
+
+func TestPaste(t *testing.T) {
+	tests := []struct {
+		name string
+		in   string
+		want string
+		done bool
+	}{
+		{"改行で選ばない", "\x1b[200~git\rpush\nx\x1b[201~", "git push x", false},
+		{"前後の改行は取り除く", "\x1b[200~git push\r\n\x1b[201~", "git push", false},
+		{"操作のキーとして扱わない", "\x1b[200~a\x03\x07\x15\x1bb\x1b[201~", "ab", false},
+		{"カーソル位置に入れる", "ad\x1b[D\x1b[200~bc\x1b[201~", "abcd", false},
+		{"貼り付けのあとのEnterは効く", "\x1b[200~git\x1b[201~\r", "git", true},
+		{"終わりの印が来るまで待つ", "\x1b[200~git\r\r\x03", "", false},
+	}
+	for _, tt := range tests {
+		// どこで切れて届いても同じ結果になる
+		for size := 1; size <= len(tt.in); size++ {
+			p := newPicker([]string{"git push"}, "")
+			var in decoder
+			var done bool
+			for b := range slices.Chunk([]byte(tt.in), size) {
+				_, _, done = in.feed(p, b)
+			}
+			if got := string(p.query); got != tt.want || done != tt.done {
+				t.Errorf("%s（%dバイトずつ）: got %q, %v; want %q, %v", tt.name, size, got, done, tt.want, tt.done)
+			}
+		}
+	}
+}
+
+func TestPageMove(t *testing.T) {
+	p := newPicker(strings.Split("a b c d e f g h", " "), "")
+	p.render(40, 5) // 一覧は3行
+	for i, step := range []struct {
+		kind keyKind
+		want int
+	}{{keyPageDown, 3}, {keyPageDown, 6}, {keyPageDown, 7}, {keyPageUp, 4}, {keyPageUp, 1}, {keyPageUp, 0}} {
+		p.handle(key{kind: step.kind})
+		if p.cursor != step.want {
+			t.Errorf("%d回目: cursor = %d, want %d", i+1, p.cursor, step.want)
+		}
+	}
+}
+
+func TestVisibleQuery(t *testing.T) {
+	tests := []struct {
+		name  string
+		query string
+		pos   int
+		limit int
+		want  string
+		col   int
+	}{
+		{"収まる", "abc", 1, 5, "abc", 1},
+		{"末尾を見せる", "abcdefgh", 8, 5, "defgh", 5},
+		{"先頭を見せる", "abcdefgh", 0, 5, "abcde", 0},
+		{"全角の途中で切らない", "日本語", 3, 5, "本語", 4},
+		{"幅がない", "abc", 3, 0, "", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := &picker{query: []rune(tt.query), pos: tt.pos}
+			if got, col := p.visibleQuery(tt.limit); got != tt.want || col != tt.col {
+				t.Errorf("got %q, %d; want %q, %d", got, col, tt.want, tt.col)
+			}
+		})
 	}
 }

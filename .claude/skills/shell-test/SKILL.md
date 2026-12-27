@@ -29,6 +29,7 @@ bash .claude/skills/shell-test/scripts/run.sh /tmp/sakki-test/sakki
 | run | もう一度Enterを押すと実行される |
 | query | 入力途中の文字で絞り込んだ状態で開き、選ぶとその文字が置き換わる |
 | cancel | Escで閉じると、入力途中の文字が残っている |
+| paste | 改行を含む長い文字を選択画面に貼り付けても、選択も実行もされない |
 
 ## 結果の見方
 

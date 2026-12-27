@@ -26,6 +26,8 @@ if [[ -o zle ]]; then
       zle reset-prompt
       zle -M -- "$out"
     fi
+    # sakkiは貼り付けの印（bracketed paste）を有効にしたまま終わる。zshで使わない設定なら無効に戻す。
+    (( ${+zle_bracketed_paste} )) || builtin print -n '\e[?2004l' >/dev/tty
   }
   zle -N _sakki_widget
   bindkey -M emacs '^R' _sakki_widget

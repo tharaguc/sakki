@@ -158,6 +158,35 @@ test_cancel() {
   pass cancel
 }
 
+# 改行を含む長い文字を選択画面に貼り付けても、選択も実行もされない。
+# 一度に読み切れない長さにして、残りがシェルに流れないことも確かめる。
+test_paste() {
+  start paste || { fail paste "プロンプトが出ない"; return; }
+  tm send-keys -t "$SESSION" C-r
+  wait_until shows decoy_one || { fail paste "Ctrl+Rで一覧が開かない"; return; }
+  {
+    echo target
+    local i=0
+    while [ $i -lt 200 ]; do
+      echo ": filler $i"
+      i=$((i + 1))
+    done
+    echo "touch sakki_paste_ran"
+  } >"$H/paste.txt"
+  tm load-buffer "$H/paste.txt"
+  tm paste-buffer -p -t "$SESSION"
+  wait_until hides decoy_one || { fail paste "貼り付けた文字で絞り込まれない"; return; }
+  sleep 1
+  if [ -e "$H/sakki_paste_ran" ] || [ -e "$H/sakki_target_ran" ]; then
+    fail paste "貼り付けただけでコマンドが実行された"
+    return
+  fi
+  shows "Esc:" || { fail paste "貼り付けただけで選択画面が閉じた"; return; }
+  tm send-keys -t "$SESSION" Escape
+  wait_until line_is "READY>" || { fail paste "閉じたあとに貼り付けた文字が残っている"; return; }
+  pass paste
+}
+
 for SH in "$@"; do
   case "$SH" in
     zsh | bash | fish) ;;
@@ -172,6 +201,7 @@ for SH in "$@"; do
   test_pick
   test_query
   test_cancel
+  test_paste
 done
 
 [ $ran -eq 1 ] || { echo "1つも実行できませんでした" >&2; exit 1; }
