@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/width"
+
+	"github.com/tharaguc/sakki/internal/history"
 )
 
 type keyKind int
@@ -123,7 +125,8 @@ func decodeEscape(b []byte) (key, int) {
 
 // pickerは選択画面の状態。端末には触れない。
 type picker struct {
-	items   []string // 新しい順
+	items   []history.Entry // 新しい順
+	now     int64           // 画面を開いた時刻
 	lower   []string
 	query   []rune
 	pos     int   // queryの中のカーソル位置
@@ -134,10 +137,10 @@ type picker struct {
 }
 
 // newPickerは、queryで絞り込んだ状態から始める。
-func newPicker(items []string, query string) *picker {
-	p := &picker{items: items, query: cleanQuery(query), lower: make([]string, len(items))}
+func newPicker(items []history.Entry, query string, now int64) *picker {
+	p := &picker{items: items, now: now, query: cleanQuery(query), lower: make([]string, len(items))}
 	for i, s := range items {
-		p.lower[i] = strings.ToLower(s)
+		p.lower[i] = strings.ToLower(s.Cmd)
 	}
 	p.pos = len(p.query)
 	p.filter()
@@ -221,7 +224,7 @@ func (p *picker) handle(k key) (selected string, ok, done bool) {
 		if len(p.matches) == 0 {
 			return "", false, false
 		}
-		return p.items[p.matches[p.cursor]], true, true
+		return p.items[p.matches[p.cursor]].Cmd, true, true
 	case keyUp:
 		p.move(-1)
 	case keyDown:
@@ -280,7 +283,7 @@ func (p *picker) render(cols, rows int) string {
 	b.WriteString("\x1b[2m" + truncate(status, cols-1) + "\x1b[0m\x1b[K")
 	terms := p.terms()
 	for i := p.offset; i < min(p.offset+height, len(p.matches)); i++ {
-		line := styled(truncateCells(toCells(p.items[p.matches[i]], terms), cols-3))
+		line := p.line(p.items[p.matches[i]], terms, cols-3)
 		b.WriteString("\r\n")
 		if i == p.cursor {
 			b.WriteString("\x1b[7m> " + line + "\x1b[0m\x1b[K")
@@ -291,13 +294,47 @@ func (p *picker) render(cols, rows int) string {
 	b.WriteString("\x1b[J")
 	if preview && len(p.matches) > 0 {
 		fmt.Fprintf(&b, "\x1b[%d;1H\x1b[2m%s\x1b[0m", rows-previewLines, strings.Repeat("─", max(cols-1, 0)))
-		cells := toCells(p.items[p.matches[p.cursor]], terms)
+		cells := toCells(p.items[p.matches[p.cursor]].Cmd, terms)
 		for _, line := range wrapCells(cells, cols-3, previewLines) {
 			b.WriteString("\r\n  " + styled(line))
 		}
 	}
 	fmt.Fprintf(&b, "\x1b[1;%dH", 3+queryCursor)
 	return b.String()
+}
+
+// これより狭い画面では、コマンドを優先して時刻を出さない
+const ageMinCols = 60
+
+// lineは一覧の1行を、limitの幅で作る。時刻が分かるものは右端に出す。
+func (p *picker) line(e history.Entry, terms []string, limit int) string {
+	cells := toCells(e.Cmd, terms)
+	if e.Time <= 0 || limit+3 < ageMinCols {
+		return styled(truncateCells(cells, limit))
+	}
+	when := age(p.now - e.Time)
+	room := limit - textWidth(when) - 2
+	cells = truncateCells(cells, room)
+	pad := strings.Repeat(" ", room-cellsWidth(cells)+2)
+	return styled(cells) + pad + "\x1b[2m" + when + "\x1b[22m"
+}
+
+// ageは経過した秒数を、おおまかな表示に変える。
+func age(sec int64) string {
+	const minute, hour, day = 60, 60 * 60, 24 * 60 * 60
+	switch {
+	case sec < minute: // 時計のずれで未来になったものも含む
+		return "たった今"
+	case sec < hour:
+		return fmt.Sprintf("%d分前", sec/minute)
+	case sec < day:
+		return fmt.Sprintf("%d時間前", sec/hour)
+	case sec < 30*day:
+		return fmt.Sprintf("%d日前", sec/day)
+	case sec < 365*day:
+		return fmt.Sprintf("%dか月前", min(sec/(30*day), 11))
+	}
+	return fmt.Sprintf("%d年前", sec/(365*day))
 }
 
 // visibleQueryは、絞り込みの文字のうちlimitの幅に収まる部分と、その中でのカーソルの桁を返す。
@@ -429,6 +466,14 @@ func runeWidth(r rune) int {
 		return 2
 	}
 	return 1
+}
+
+func textWidth(s string) int {
+	n := 0
+	for _, r := range s {
+		n += runeWidth(r)
+	}
+	return n
 }
 
 func cellsWidth(cells []cell) int {

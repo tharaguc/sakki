@@ -4,24 +4,34 @@ package history
 import (
 	"bytes"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
-// zshのEXTENDED_HISTORY形式の先頭部分（": 時刻:秒数;"）
-var zshExtendedPrefix = regexp.MustCompile(`^: *\d+:\d+;`)
+// Entryは履歴の1件。
+type Entry struct {
+	Cmd  string
+	Time int64 // 実行した時刻（UNIX時間の秒）。分からなければ0
+}
 
-// parseZshHistoryはzshの履歴ファイルの中身を、古い順のコマンドに分ける。
-func ParseZsh(data []byte) []string {
-	var cmds []string
+// zshのEXTENDED_HISTORY形式の先頭部分（": 時刻:秒数;"）
+var zshExtendedPrefix = regexp.MustCompile(`^: *(\d+):\d+;`)
+
+// ParseZshはzshの履歴ファイルの中身を、古い順のコマンドに分ける。
+func ParseZsh(data []byte) []Entry {
+	var entries []Entry
 	var entry []byte
 	add := func() {
-		cmd := entry[len(zshExtendedPrefix.Find(entry)):]
+		cmd, when := entry, int64(0)
+		if m := zshExtendedPrefix.FindSubmatch(entry); m != nil {
+			cmd, when = entry[len(m[0]):], parseTime(string(m[1]))
+		}
 		// 末尾が「\」のコマンドは、次の行とつながらないようzshが空白を1つ足して保存する
 		if t := bytes.TrimRight(cmd, " "); len(t) < len(cmd) && bytes.HasSuffix(t, []byte(`\`)) {
 			cmd = cmd[:len(cmd)-1]
 		}
 		if s := string(unmetafy(cmd)); strings.TrimSpace(s) != "" {
-			cmds = append(cmds, s)
+			entries = append(entries, Entry{s, when})
 		}
 		entry = nil
 	}
@@ -40,18 +50,33 @@ func ParseZsh(data []byte) []string {
 	if len(entry) > 0 {
 		add()
 	}
-	return cmds
+	return entries
 }
 
-// parseSessionは、連携コードから渡されたNUL区切りの履歴を分ける。
-func ParseSession(data []byte) []string {
-	var cmds []string
+// ParseSessionは、連携コードから渡されたNUL区切りの履歴を分ける。
+// timedなら、各件の先頭に「時刻;」が付いている。
+func ParseSession(data []byte, timed bool) []Entry {
+	var entries []Entry
 	for s := range strings.SplitSeq(string(data), "\x00") {
+		var when int64
+		if timed {
+			t, cmd, _ := strings.Cut(s, ";")
+			s, when = cmd, parseTime(t)
+		}
 		if strings.TrimSpace(s) != "" {
-			cmds = append(cmds, s)
+			entries = append(entries, Entry{s, when})
 		}
 	}
-	return cmds
+	return entries
+}
+
+// parseTimeは、読めない時刻を「分からない」を表す0にする。
+func parseTime(s string) int64 {
+	t, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return t
 }
 
 // unmetafyはzsh独自の変換を元に戻す。
@@ -70,14 +95,14 @@ func unmetafy(b []byte) []byte {
 	return out
 }
 
-// latestUniqueは古い順のコマンドを新しい順に並べ、同じものは最新の1件だけ残す。
-func LatestUnique(cmds []string) []string {
-	seen := make(map[string]bool, len(cmds))
-	out := make([]string, 0, len(cmds))
-	for i := len(cmds) - 1; i >= 0; i-- {
-		if !seen[cmds[i]] {
-			seen[cmds[i]] = true
-			out = append(out, cmds[i])
+// LatestUniqueは古い順の履歴を新しい順に並べ、同じコマンドは最新の1件だけ残す。
+func LatestUnique(entries []Entry) []Entry {
+	seen := make(map[string]bool, len(entries))
+	out := make([]Entry, 0, len(entries))
+	for i := len(entries) - 1; i >= 0; i-- {
+		if e := entries[i]; !seen[e.Cmd] {
+			seen[e.Cmd] = true
+			out = append(out, e)
 		}
 	}
 	return out

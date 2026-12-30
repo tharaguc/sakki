@@ -10,13 +10,15 @@ import (
 	"time"
 
 	"golang.org/x/term"
+
+	"github.com/tharaguc/sakki/internal/history"
 )
 
 // Escキーと、Escで始まる矢印キーなどを区別するために待つ時間
 const escapeTimeout = 50 * time.Millisecond
 
 // Pickはqueryで絞り込んだ選択画面を/dev/ttyに開く。キャンセルされたらokはfalse。
-func Pick(items []string, query string) (selected string, ok bool, err error) {
+func Pick(items []history.Entry, query string) (selected string, ok bool, err error) {
 	tty, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 	if err != nil {
 		return "", false, fmt.Errorf("端末を開けません: %w", err)
@@ -57,7 +59,7 @@ func Pick(items []string, query string) (selected string, ok bool, err error) {
 		}
 	}()
 
-	p := newPicker(items, query)
+	p := newPicker(items, query, time.Now().Unix())
 	var in decoder
 	for {
 		cols, rows, err := term.GetSize(fd)

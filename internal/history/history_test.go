@@ -28,7 +28,7 @@ func TestParseZsh(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := ParseZsh([]byte(tt.in)); !slices.Equal(got, tt.want) {
+			if got := cmds(ParseZsh([]byte(tt.in))); !slices.Equal(got, tt.want) {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})
@@ -47,16 +47,45 @@ func TestParseSession(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := ParseSession([]byte(tt.in)); !slices.Equal(got, tt.want) {
+			if got := cmds(ParseSession([]byte(tt.in), false)); !slices.Equal(got, tt.want) {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})
 	}
 }
 
+func cmds(entries []Entry) []string {
+	var out []string
+	for _, e := range entries {
+		out = append(out, e.Cmd)
+	}
+	return out
+}
+
+func TestTimes(t *testing.T) {
+	tests := []struct {
+		name string
+		got  []Entry
+		want []Entry
+	}{
+		{"zsh", ParseZsh([]byte(": 1700000001:5;a\\\nb\nc\n")), []Entry{{"a\nb", 1700000001}, {"c", 0}}},
+		{"zshの大きすぎる時刻", ParseZsh([]byte(": 99999999999999999999:0;a\n")), []Entry{{"a", 0}}},
+		{"fish", ParseFish([]byte("- cmd: a\n  when: 1700000001\n  paths:\n    - x\n- cmd: b\n- cmd: c\n  when: 1700000003\n")), []Entry{{"a", 1700000001}, {"b", 0}, {"c", 1700000003}}},
+		{"fishの空のコマンドの時刻は捨てる", ParseFish([]byte("- cmd: a\n  when: 1\n- cmd: \n  when: 2\n")), []Entry{{"a", 1}}},
+		{"今のシェル", ParseSession([]byte("1700000001;a; b\nc\x00;d\x00\x00"), true), []Entry{{"a; b\nc", 1700000001}, {"d", 0}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if !slices.Equal(tt.got, tt.want) {
+				t.Errorf("got %v, want %v", tt.got, tt.want)
+			}
+		})
+	}
+}
+
 func TestLatestUnique(t *testing.T) {
-	got := LatestUnique([]string{"a", "b", "a", "c"})
-	if want := []string{"c", "a", "b"}; !slices.Equal(got, want) {
-		t.Errorf("got %q, want %q", got, want)
+	got := LatestUnique([]Entry{{"a", 1}, {"b", 2}, {"a", 3}, {"c", 0}})
+	if want := []Entry{{"c", 0}, {"a", 3}, {"b", 2}}; !slices.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

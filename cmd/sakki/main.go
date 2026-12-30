@@ -19,11 +19,13 @@ var version = "dev"
 const usage = `使い方:
   sakki setup [zsh|fish]                  確認のうえ、シェルの設定ファイルに連携を追加する
                                           （省略時はログインシェル）
-  sakki init zsh|fish                         連携コードを標準出力に出す
-  sakki pick --shell zsh|fish --histfile PATH [--session]
+  sakki init zsh|fish                     連携コードを標準出力に出す
+  sakki pick --shell zsh|fish --histfile PATH [--session|--session-times]
                                           選択画面を開く（連携コードから呼ばれる）
                                           --session: 今のシェルの履歴を標準入力から
                                           NUL区切り・古い順で受け取る
+                                          --session-times: 同じ。各件の先頭に
+                                          「時刻（UNIX時間の秒）;」を付ける
                                           環境変数SAKKI_QUERY: 最初の絞り込みの文字
   sakki --version                         バージョンを表示する
 
@@ -89,11 +91,12 @@ func runPick(args []string, stdin io.Reader, stdout io.Writer) error {
 	fs.SetOutput(io.Discard)
 	shellName := fs.String("shell", "", "")
 	histfile := fs.String("histfile", "", "")
-	useSession := fs.Bool("session", false, "")
+	useSession := fs.Bool("session", false, "") // v0.4.0までの連携コードが使う
+	useTimes := fs.Bool("session-times", false, "")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	var parse func([]byte) []string
+	var parse func([]byte) []history.Entry
 	switch *shellName {
 	case "zsh":
 		parse = history.ParseZsh
@@ -102,13 +105,13 @@ func runPick(args []string, stdin io.Reader, stdout io.Writer) error {
 	default:
 		return shell.UnsupportedError(*shellName)
 	}
-	var session []string
-	if *useSession {
+	var session []history.Entry
+	if *useSession || *useTimes {
 		data, err := io.ReadAll(stdin)
 		if err != nil {
 			return fmt.Errorf("今のシェルの履歴を受け取れません: %w", err)
 		}
-		session = history.ParseSession(data)
+		session = history.ParseSession(data, *useTimes)
 	}
 	saved, err := readHistfile(*histfile, parse)
 	// 新しいシェルなどでファイルがなくても、今のシェルの分があれば開く
@@ -124,7 +127,7 @@ func runPick(args []string, stdin io.Reader, stdout io.Writer) error {
 	return err
 }
 
-func readHistfile(path string, parse func([]byte) []string) ([]string, error) {
+func readHistfile(path string, parse func([]byte) []history.Entry) ([]history.Entry, error) {
 	if path == "" {
 		return nil, errors.New("履歴ファイルが指定されていません（履歴を保存しない設定になっていないか確認してください）")
 	}

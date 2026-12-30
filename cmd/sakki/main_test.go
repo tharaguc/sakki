@@ -49,6 +49,7 @@ func TestRunErrorsPrintNothing(t *testing.T) {
 		{"pick", "--shell=zsh", "--histfile="},
 		{"pick", "--shell=zsh", "--histfile=" + t.TempDir() + "/none"},
 		{"pick", "--shell=zsh", "--histfile=", "--session"},
+		{"pick", "--shell=zsh", "--histfile=", "--session-times"},
 	} {
 		var out strings.Builder
 		if err := run(args, strings.NewReader(""), &out); err == nil {

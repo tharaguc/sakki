@@ -24,7 +24,7 @@ func TestParseFish(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := ParseFish([]byte(tt.in)); !slices.Equal(got, tt.want) {
+			if got := cmds(ParseFish([]byte(tt.in))); !slices.Equal(got, tt.want) {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})

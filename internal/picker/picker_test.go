@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/tharaguc/sakki/internal/history"
 )
 
 func TestDecodeKey(t *testing.T) {
@@ -69,7 +71,7 @@ func TestPickerSelect(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := newPicker(items, "")
+			p := newPicker(entries(items...), "", 0)
 			typeQuery(p, tt.query)
 			var got string
 			var ok, done bool
@@ -84,7 +86,7 @@ func TestPickerSelect(t *testing.T) {
 }
 
 func TestRenderScrolls(t *testing.T) {
-	p := newPicker([]string{"cmd-a", "cmd-b", "cmd-c", "cmd-d"}, "")
+	p := newPicker(entries("cmd-a", "cmd-b", "cmd-c", "cmd-d"), "", 0)
 	for range 3 {
 		p.handle(key{kind: keyDown})
 	}
@@ -118,7 +120,7 @@ func TestToCells(t *testing.T) {
 }
 
 func TestInitialQuery(t *testing.T) {
-	p := newPicker([]string{"git status", "ls", "git push"}, "git\n\x1bpu")
+	p := newPicker(entries("git status", "ls", "git push"), "git\n\x1bpu", 0)
 	if got := string(p.query); got != "git pu" {
 		t.Errorf("query = %q", got)
 	}
@@ -160,7 +162,7 @@ func TestWrapCells(t *testing.T) {
 
 func TestRenderPreview(t *testing.T) {
 	long := "echo " + strings.Repeat("x", 50) + "END"
-	p := newPicker([]string{long}, "")
+	p := newPicker(entries(long), "", 0)
 	if out := p.render(40, previewMinRows); !strings.Contains(out, "END") {
 		t.Errorf("全文が出ていない: %q", out)
 	}
@@ -209,7 +211,7 @@ func TestQueryEditing(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			p := newPicker([]string{"git push"}, "")
+			p := newPicker(entries("git push"), "", 0)
 			var in decoder
 			in.feed(p, []byte(tt.in))
 			if got := string(p.query); got != tt.want || p.pos != tt.pos {
@@ -236,7 +238,7 @@ func TestPaste(t *testing.T) {
 	for _, tt := range tests {
 		// どこで切れて届いても同じ結果になる
 		for size := 1; size <= len(tt.in); size++ {
-			p := newPicker([]string{"git push"}, "")
+			p := newPicker(entries("git push"), "", 0)
 			var in decoder
 			var done bool
 			for b := range slices.Chunk([]byte(tt.in), size) {
@@ -250,7 +252,7 @@ func TestPaste(t *testing.T) {
 }
 
 func TestPageMove(t *testing.T) {
-	p := newPicker(strings.Split("a b c d e f g h", " "), "")
+	p := newPicker(entries(strings.Split("a b c d e f g h", " ")...), "", 0)
 	p.render(40, 5) // 一覧は3行
 	for i, step := range []struct {
 		kind keyKind
@@ -283,6 +285,55 @@ func TestVisibleQuery(t *testing.T) {
 			p := &picker{query: []rune(tt.query), pos: tt.pos}
 			if got, col := p.visibleQuery(tt.limit); got != tt.want || col != tt.col {
 				t.Errorf("got %q, %d; want %q, %d", got, col, tt.want, tt.col)
+			}
+		})
+	}
+}
+
+// entriesは時刻の分からない履歴を作る。
+func entries(cmds ...string) []history.Entry {
+	var out []history.Entry
+	for _, c := range cmds {
+		out = append(out, history.Entry{Cmd: c})
+	}
+	return out
+}
+
+func TestAge(t *testing.T) {
+	const day = 24 * 60 * 60
+	for _, tt := range []struct {
+		sec  int64
+		want string
+	}{
+		{-100, "たった今"}, {59, "たった今"}, {60, "1分前"}, {3599, "59分前"}, {3600, "1時間前"},
+		{day - 1, "23時間前"}, {day, "1日前"}, {30*day - 1, "29日前"}, {30 * day, "1か月前"},
+		{365*day - 1, "11か月前"}, {365 * day, "1年前"}, {800 * day, "2年前"},
+	} {
+		if got := age(tt.sec); got != tt.want {
+			t.Errorf("age(%d) = %q, want %q", tt.sec, got, tt.want)
+		}
+	}
+}
+
+func TestLine(t *testing.T) {
+	const now = 1700000000
+	p := newPicker(nil, "", now)
+	plain := strings.NewReplacer("\x1b[2m", "", "\x1b[22m", "")
+	tests := []struct {
+		name  string
+		e     history.Entry
+		limit int
+		want  string
+	}{
+		{"右端に出す", history.Entry{Cmd: "ls", Time: now - 180}, 57, "ls" + strings.Repeat(" ", 50) + "3分前"},
+		{"長いコマンドは時刻の手前で切る", history.Entry{Cmd: strings.Repeat("a", 80), Time: now - 180}, 57, strings.Repeat("a", 49) + "…  3分前"},
+		{"時刻が分からなければ幅を全部使う", history.Entry{Cmd: strings.Repeat("a", 57)}, 57, strings.Repeat("a", 57)},
+		{"狭い画面では出さない", history.Entry{Cmd: "ls", Time: now - 180}, 56, "ls"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := plain.Replace(p.line(tt.e, nil, tt.limit)); got != tt.want {
+				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})
 	}
